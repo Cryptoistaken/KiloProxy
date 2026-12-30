@@ -16,8 +16,8 @@ package net.typeblog.socks.util
  *              (the -state-<city> segment is optional; sticky = -session- block present)
  *   ProxyRise  host *.proxyrise.com            username res-<cc> (e.g. res-aq)
  *              (country zone is exactly res-<cc>; base is always "res")
- *   ProxyGw    any                             username <name>-<cc>-<r|s>
- *              (r = rotating, s = sticky; country is the middle token)
+ *   ProxyGw    any                             username <name>-<cc>[-r|-s]
+ *              (no suffix or r = rotating; s = sticky; country is the token before optional mode)
  *   SX.ORG     any                             username <acct>-pool-res-country-<cc>-mode-<query|hold>-tier-premium[-session-<hex>]
  *   Generic    any                           username ...[-_]<cc>
   */
@@ -107,15 +107,17 @@ object ProxyProviders {
     }
 
     /**
-     * Splits a ProxyGw username, e.g. `rabbi-us-r` or `scraper-bd-s`.
-     * Keeps the mode suffix (r = rotating, s = sticky) separate from the
-     * base so country switches can rewrite only the middle token.
+     * Splits a ProxyGw username, e.g. `rabbi-us` (default rotating),
+     * `rabbi-us-r` (explicit rotating) or `scraper-bd-s` (sticky).
+     * Keeps the mode separate from the base so country switches can rewrite
+     * only the country token. Missing suffix means rotating (`r`).
      */
     fun proxyGwParts(username: String): ProxyGwParts? {
-        val m = Regex("^([a-z0-9_]+)-([A-Za-z]{2})-([rs])$").find(username.trim()) ?: return null
+        val m = Regex("^([a-z0-9_]{1,32})-([A-Za-z]{2})(?:-([rs]))?$").find(username.trim()) ?: return null
         val cc = m.groupValues[2].uppercase()
         if (Countries.ALL.none { it.code == cc }) return null
-        return ProxyGwParts(m.groupValues[1], cc, m.groupValues[3].lowercase())
+        val mode = m.groupValues.getOrNull(3)?.lowercase()?.takeIf { it.isNotEmpty() } ?: "r"
+        return ProxyGwParts(m.groupValues[1], cc, mode)
     }
 
     fun label(type: String): String = when (type) {
@@ -191,8 +193,8 @@ object ProxyProviders {
      */
     fun switchProxyGwMode(username: String, mode: String): String? {
         val parts = proxyGwParts(username) ?: return null
-        val m = if (mode.equals("s", true) || mode.equals("sticky", true)) "s" else "r"
-        return "${parts.base}-${parts.country.lowercase()}-$m"
+        val suffix = if (mode.equals("s", true) || mode.equals("sticky", true)) "-s" else ""
+        return "${parts.base}-${parts.country.lowercase()}$suffix"
     }
 
     /** IpDeep sticky session = a `-session-<id>` block is present. */
@@ -251,7 +253,7 @@ object ProxyProviders {
         TYPE_CLIP -> "${base}-region-${countryCode.uppercase()}"
         TYPE_IPDEEP -> "${base}-res-country-${countryCode.lowercase()}"
         TYPE_PROXYRISE -> "res-${countryCode.lowercase()}"
-        TYPE_PROXYGW -> "$base-${countryCode.lowercase()}-r"
+        TYPE_PROXYGW -> if (countryCode.length == 2) "$base-${countryCode.lowercase()}" else null
         TYPE_GENERIC -> "$base$separator${if (upper) countryCode.uppercase() else countryCode.lowercase()}"
         else -> null
     }
@@ -303,7 +305,8 @@ object ProxyProviders {
             }
             TYPE_PROXYGW -> {
                 val parts = proxyGwParts(username) ?: return null
-                "${parts.base}-${countryCode.lowercase()}-${parts.mode}"
+                val suffix = if (parts.mode == "s") "-s" else ""
+                "${parts.base}-${countryCode.lowercase()}$suffix"
             }
             TYPE_SX -> {
                 val parts = sxParts(username) ?: return null
