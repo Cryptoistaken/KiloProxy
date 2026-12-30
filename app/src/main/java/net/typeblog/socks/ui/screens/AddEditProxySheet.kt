@@ -263,9 +263,10 @@ fun AddEditProxySheet(
             t != ProxyProviders.TYPE_IPDEEP &&
             t != ProxyProviders.TYPE_PROXYRISE &&
             t != ProxyProviders.TYPE_PROXYGW &&
+            t != ProxyProviders.TYPE_SX &&
             t != ProxyProviders.TYPE_GENERIC
         ) return
-        if (t == ProxyProviders.TYPE_PROXYGW) {
+        if (t == ProxyProviders.TYPE_PROXYGW || t == ProxyProviders.TYPE_SX) {
             val full = ProxyProviders.switchCountry(host, username, selectedCountry!!.code) ?: return
             syncing = true
             username = full
@@ -666,6 +667,7 @@ fun AddEditProxySheet(
                 proxyType == ProxyProviders.TYPE_CLIP ||
                 proxyType == ProxyProviders.TYPE_IPDEEP ||
                 proxyType == ProxyProviders.TYPE_PROXYGW ||
+                proxyType == ProxyProviders.TYPE_SX ||
                 proxyType == ProxyProviders.TYPE_GENERIC
             if (showCountry) {
                 Spacer(modifier = Modifier.height(8.dp))

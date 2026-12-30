@@ -18,6 +18,7 @@ package net.typeblog.socks.util
  *              (country zone is exactly res-<cc>; base is always "res")
  *   ProxyGw    any                             username <name>-<cc>-<r|s>
  *              (r = rotating, s = sticky; country is the middle token)
+ *   SX.ORG     any                             username <acct>-pool-res-country-<cc>-mode-<query|hold>-tier-premium[-session-<hex>]
  *   Generic    any                           username ...[-_]<cc>
   */
 object ProxyProviders {
@@ -28,6 +29,7 @@ object ProxyProviders {
     const val TYPE_IPDEEP = "ipdeep"
     const val TYPE_PROXYRISE = "proxyrise"
     const val TYPE_PROXYGW = "proxygw"
+    const val TYPE_SX = "sx"
     const val TYPE_GENERIC = "generic"
 
     data class GenericParts(
@@ -43,10 +45,19 @@ object ProxyProviders {
         val mode: String
     )
 
+    data class SxParts(
+        val account: String,
+        val country: String,
+        val mode: String,
+        val tier: String,
+        val session: String?
+    )
+
     fun detectType(host: String, username: String): String = when {
         isOwl(host, username) -> TYPE_OWL
         isRapid(host, username) -> TYPE_RAPID
         isClip(host, username) -> TYPE_CLIP
+        isSx(host, username) -> TYPE_SX
         isIpDeep(host, username) -> TYPE_IPDEEP
         isProxyRise(host, username) -> TYPE_PROXYRISE
         proxyGwParts(username) != null -> TYPE_PROXYGW
@@ -73,6 +84,28 @@ object ProxyProviders {
         hostEndsWith(host, "proxyrise.com") ||
             Regex("^res-[a-zA-Z]{2}$").matches(username.trim())
 
+    fun isSx(host: String, username: String): Boolean = sxParts(username) != null
+
+    /**
+     * Splits an SX.ORG residential login, e.g.
+     * `acct-pool-res-country-US-mode-query-tier-premium` or with a trailing
+     * `-session-<hex>` for sticky/hold lines. The country is the only piece
+     * that changes when switching countries; mode/tier/session stay intact.
+     */
+    fun sxParts(username: String): SxParts? {
+        val m = Regex("^([a-z0-9]+)-pool-res-country-([A-Za-z]{2})-mode-(query|hold)-tier-([a-z]+)(?:-session-([0-9a-f]+))?$")
+            .find(username.trim()) ?: return null
+        val cc = m.groupValues[2].uppercase()
+        if (Countries.ALL.none { it.code == cc }) return null
+        return SxParts(
+            m.groupValues[1],
+            cc,
+            m.groupValues[3],
+            m.groupValues[4],
+            m.groupValues.getOrNull(5)?.takeIf { it.isNotEmpty() }
+        )
+    }
+
     /**
      * Splits a ProxyGw username, e.g. `rabbi-us-r` or `scraper-bd-s`.
      * Keeps the mode suffix (r = rotating, s = sticky) separate from the
@@ -92,6 +125,7 @@ object ProxyProviders {
         TYPE_IPDEEP -> "IpDeep"
         TYPE_PROXYRISE -> "Proxyrise"
         TYPE_PROXYGW -> "ProxyGw"
+        TYPE_SX -> "SX"
         TYPE_GENERIC -> "Custom"
         else -> "Custom"
     }
@@ -115,6 +149,7 @@ object ProxyProviders {
         TYPE_IPDEEP -> Regex("^(.+)-res-country-([a-zA-Z]{2})(.*)$").find(username)?.groupValues?.get(2)
         TYPE_PROXYRISE -> Regex("^res-([a-zA-Z]{2})$").find(username.trim())?.groupValues?.get(1)
         TYPE_PROXYGW -> proxyGwParts(username)?.country
+        TYPE_SX -> sxParts(username)?.country
         TYPE_GENERIC -> genericParts(username)?.country
         else -> null
     }
@@ -135,6 +170,7 @@ object ProxyProviders {
         TYPE_IPDEEP -> Regex("^(.+)-res-country-[a-zA-Z]{2}(.*)$").find(username)?.groupValues?.get(1)
         TYPE_PROXYRISE -> "res"
         TYPE_PROXYGW -> proxyGwParts(username)?.base
+        TYPE_SX -> sxParts(username)?.account
         TYPE_GENERIC -> genericParts(username)?.base
         else -> null
     }
@@ -258,6 +294,11 @@ object ProxyProviders {
             TYPE_PROXYGW -> {
                 val parts = proxyGwParts(username) ?: return null
                 "${parts.base}-${countryCode.lowercase()}-${parts.mode}"
+            }
+            TYPE_SX -> {
+                val parts = sxParts(username) ?: return null
+                val session = if (parts.session != null) "-session-${parts.session}" else ""
+                "${parts.account}-pool-res-country-${countryCode.uppercase()}-mode-${parts.mode}-tier-${parts.tier}$session"
             }
             TYPE_GENERIC -> {
                 val parts = genericParts(username) ?: return null
