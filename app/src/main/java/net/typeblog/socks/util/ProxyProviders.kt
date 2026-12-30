@@ -16,6 +16,8 @@ package net.typeblog.socks.util
  *              (the -state-<city> segment is optional; sticky = -session- block present)
  *   ProxyRise  host *.proxyrise.com            username res-<cc> (e.g. res-aq)
  *              (country zone is exactly res-<cc>; base is always "res")
+ *   ProxyGw    any                             username <name>-<cc>-<r|s>
+ *              (r = rotating, s = sticky; country is the middle token)
  *   Generic    any                           username ...[-_]<cc>
   */
 object ProxyProviders {
@@ -25,6 +27,7 @@ object ProxyProviders {
     const val TYPE_CLIP = "clip"
     const val TYPE_IPDEEP = "ipdeep"
     const val TYPE_PROXYRISE = "proxyrise"
+    const val TYPE_PROXYGW = "proxygw"
     const val TYPE_GENERIC = "generic"
 
     data class GenericParts(
@@ -34,12 +37,19 @@ object ProxyProviders {
         val country: String
     )
 
+    data class ProxyGwParts(
+        val base: String,
+        val country: String,
+        val mode: String
+    )
+
     fun detectType(host: String, username: String): String = when {
         isOwl(host, username) -> TYPE_OWL
         isRapid(host, username) -> TYPE_RAPID
         isClip(host, username) -> TYPE_CLIP
         isIpDeep(host, username) -> TYPE_IPDEEP
         isProxyRise(host, username) -> TYPE_PROXYRISE
+        proxyGwParts(username) != null -> TYPE_PROXYGW
         genericParts(username) != null -> TYPE_GENERIC
         else -> TYPE_CUSTOM
     }
@@ -63,12 +73,25 @@ object ProxyProviders {
         hostEndsWith(host, "proxyrise.com") ||
             Regex("^res-[a-zA-Z]{2}$").matches(username.trim())
 
+    /**
+     * Splits a ProxyGw username, e.g. `rabbi-us-r` or `scraper-bd-s`.
+     * Keeps the mode suffix (r = rotating, s = sticky) separate from the
+     * base so country switches can rewrite only the middle token.
+     */
+    fun proxyGwParts(username: String): ProxyGwParts? {
+        val m = Regex("^([a-z0-9_]+)-([A-Za-z]{2})-([rs])$").find(username.trim()) ?: return null
+        val cc = m.groupValues[2].uppercase()
+        if (Countries.ALL.none { it.code == cc }) return null
+        return ProxyGwParts(m.groupValues[1], cc, m.groupValues[3].lowercase())
+    }
+
     fun label(type: String): String = when (type) {
         TYPE_OWL -> "OwlProxy"
         TYPE_RAPID -> "RapidProxy"
         TYPE_CLIP -> "ClipProxy"
         TYPE_IPDEEP -> "IpDeep"
         TYPE_PROXYRISE -> "Proxyrise"
+        TYPE_PROXYGW -> "ProxyGw"
         TYPE_GENERIC -> "Custom"
         else -> "Custom"
     }
@@ -91,6 +114,7 @@ object ProxyProviders {
         TYPE_CLIP -> Regex("^(.+)-region-([a-zA-Z]{2})(.*)$").find(username)?.groupValues?.get(2)
         TYPE_IPDEEP -> Regex("^(.+)-res-country-([a-zA-Z]{2})(.*)$").find(username)?.groupValues?.get(2)
         TYPE_PROXYRISE -> Regex("^res-([a-zA-Z]{2})$").find(username.trim())?.groupValues?.get(1)
+        TYPE_PROXYGW -> proxyGwParts(username)?.country
         TYPE_GENERIC -> genericParts(username)?.country
         else -> null
     }
@@ -110,6 +134,7 @@ object ProxyProviders {
         TYPE_CLIP -> Regex("^(.+)-region-[a-zA-Z]{2}(.*)$").find(username)?.groupValues?.get(1)
         TYPE_IPDEEP -> Regex("^(.+)-res-country-[a-zA-Z]{2}(.*)$").find(username)?.groupValues?.get(1)
         TYPE_PROXYRISE -> "res"
+        TYPE_PROXYGW -> proxyGwParts(username)?.base
         TYPE_GENERIC -> genericParts(username)?.base
         else -> null
     }
@@ -180,6 +205,7 @@ object ProxyProviders {
         TYPE_CLIP -> "${base}-region-${countryCode.uppercase()}"
         TYPE_IPDEEP -> "${base}-res-country-${countryCode.lowercase()}"
         TYPE_PROXYRISE -> "res-${countryCode.lowercase()}"
+        TYPE_PROXYGW -> "$base-${countryCode.lowercase()}-r"
         TYPE_GENERIC -> "$base$separator${if (upper) countryCode.uppercase() else countryCode.lowercase()}"
         else -> null
     }
@@ -228,6 +254,10 @@ object ProxyProviders {
                 buildUsername("res", type, countryCode)
             } else {
                 null
+            }
+            TYPE_PROXYGW -> {
+                val parts = proxyGwParts(username) ?: return null
+                "${parts.base}-${countryCode.lowercase()}-${parts.mode}"
             }
             TYPE_GENERIC -> {
                 val parts = genericParts(username) ?: return null
