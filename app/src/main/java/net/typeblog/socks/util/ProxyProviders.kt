@@ -185,6 +185,16 @@ object ProxyProviders {
         return "${m.groupValues[1]}-res-country-${countryCode.lowercase()}${m.groupValues[2]}"
     }
 
+    /**
+     * Rewrites a ProxyGw username's mode suffix (`-r` rotating / `-s` sticky)
+     * while keeping base name and country.
+     */
+    fun switchProxyGwMode(username: String, mode: String): String? {
+        val parts = proxyGwParts(username) ?: return null
+        val m = if (mode.equals("s", true) || mode.equals("sticky", true)) "s" else "r"
+        return "${parts.base}-${parts.country.lowercase()}-$m"
+    }
+
     /** IpDeep sticky session = a `-session-<id>` block is present. */
     fun isIpDeepSticky(username: String): Boolean =
         Regex("-session-\\d+").containsMatchIn(username)

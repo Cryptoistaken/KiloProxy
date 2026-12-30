@@ -346,11 +346,26 @@ fun AddEditProxySheet(
 
     // Hoisted IP-mode state shared by the name section below.
     val hasIpMode = proxyType == ProxyProviders.TYPE_OWL ||
-        proxyType == ProxyProviders.TYPE_IPDEEP
-    val curMode = if (proxyType == ProxyProviders.TYPE_IPDEEP) ipdeepMode else owlMode
+        proxyType == ProxyProviders.TYPE_IPDEEP ||
+        proxyType == ProxyProviders.TYPE_PROXYGW
+    val curMode = when (proxyType) {
+        ProxyProviders.TYPE_IPDEEP -> ipdeepMode
+        ProxyProviders.TYPE_PROXYGW -> ProxyProviders.proxyGwParts(username)?.mode ?: "r"
+        else -> owlMode
+    }
     val curTime = if (proxyType == ProxyProviders.TYPE_IPDEEP) ipdeepTime else owlTime
     fun setMode(m: String) {
-        if (proxyType == ProxyProviders.TYPE_IPDEEP) ipdeepMode = m else owlMode = m
+        if (proxyType == ProxyProviders.TYPE_IPDEEP) {
+            ipdeepMode = m
+        } else if (proxyType == ProxyProviders.TYPE_PROXYGW) {
+            val full = ProxyProviders.switchProxyGwMode(username, m) ?: return
+            syncing = true
+            username = full
+            syncing = false
+            credsModified = true
+        } else {
+            owlMode = m
+        }
         ipModeMenuExpanded = false
         syncUsernameFromUi()
     }
@@ -746,7 +761,9 @@ fun AddEditProxySheet(
                         onExpandedChange = { ipModeMenuExpanded = !ipModeMenuExpanded }
                     ) {
                             OutlinedTextField(
-                                value = if (curMode == "sticky") "Sticky" else "Unique",
+                                value = if (proxyType == ProxyProviders.TYPE_PROXYGW) {
+                                    if (curMode == "s") "Sticky" else "Rotating"
+                                } else if (curMode == "sticky") "Sticky" else "Unique",
                             onValueChange = {},
                             readOnly = true,
                             singleLine = true,
@@ -762,6 +779,34 @@ fun AddEditProxySheet(
                             expanded = ipModeMenuExpanded,
                             onDismissRequest = { ipModeMenuExpanded = false }
                         ) {
+                                    if (proxyType == ProxyProviders.TYPE_PROXYGW) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text("Rotating")
+                                                    Text(
+                                                        text = "New IP for every request.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            },
+                                            onClick = { setMode("r") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text("Sticky")
+                                                    Text(
+                                                        text = "Keeps the same IP for this username.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            },
+                                            onClick = { setMode("s") }
+                                        )
+                                    } else {
                                     DropdownMenuItem(
                                         text = {
                                             Column {
@@ -788,12 +833,13 @@ fun AddEditProxySheet(
                                         },
                                         onClick = { setMode("sticky") }
                                     )
+                                    }
                         }
                     }
                 }
 
                 // Time selector (only for sticky mode)
-                if (hasIpMode && curMode == "sticky") {
+                if (hasIpMode && proxyType != ProxyProviders.TYPE_PROXYGW && curMode == "sticky") {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "IP Stick Time in minutes",
